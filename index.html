@@ -61,7 +61,7 @@ function judul(){
  $('xp').onclick=excel;const b=$('judul').querySelector('[data-buka]');if(b)b.onclick=()=>{say();$(b.dataset.buka).showModal()};hias();
 }
 function excel(){const w=XLSX.utils.book_new(),add=(n,r)=>XLSX.utils.book_append_sheet(w,XLSX.utils.json_to_sheet(r),n);
- add('Monitoring',summary().map(x=>({Uker:x.uker,DHA:x.nama,Pagu:x.pagu,Realisasi:x.real,Komitmen:x.kom,Sisa:x.sisa})));
+ add('Monitoring',summary().map(x=>({Uker:x.uker,DHA:x.nama,Pagu:x.pagu,Realisasi:x.real,Sisa:x.sisa})));
  add('Realisasi',D.ldp.map(l=>({Uker:nm('uker',l.uker_id),'No LDP':l.no_ldp,Tanggal:l.tanggal,Uraian:l.uraian,'No Memo':nm('memo',l.memo_id,'no'),DHA:nm('dha',l.dha_id),Nominal:+l.nominal,'Cara bayar':l.cara,Status:l.status})));
  XLSX.writeFile(w,'KASBI.xlsx')}
 function popup(){[['dm',['Input memo']],['dl',['Upload LDP (Word)','Atau input manual']]].forEach(([id,judulnya])=>{
@@ -80,13 +80,13 @@ function tabs(){
 }
 function cari(el){const q=el.value.toLowerCase();el.closest('section').querySelectorAll('tr:not(:first-child),.rab').forEach(r=>r.hidden=!r.textContent.toLowerCase().includes(q))}
 const CARI='<input type="search" placeholder="Cari DHA…" aria-label="Cari" oninput="cari(this)">';
-function beranda(S){const item=x=>{const p=x.pagu?Math.round((x.real+x.kom)/x.pagu*100):0;return `<div class="rab"><div class="item"><b>${esc(x.nama)}</b><span class="tag${p>=80?' r':''}">sisa ${rp(x.sisa)} · ${p}%</span></div><div class="bar"><i style="width:${Math.min(p,100)}%${p>=80?';background:#b4232a':''}"></i></div></div>`};
+function beranda(S){const item=x=>`<div class="rab"><div class="item"><b>${esc(x.nama)}</b><span class="tag">sisa ${rp(x.sisa)}</span></div></div>`;
  const T=D.ldp.filter(l=>l.status!=='Disetujui');
  return '<div class="dua">'+box('Serapan per DHA',CARI+S.map(item).join(''))+box(`Perlu diberesin (${T.length})`,T.map(l=>`<div class="item"><div><b>${esc(l.uraian)}</b><br>${rp(l.nominal)}</div><span class="tag${l.status==='Dikembalikan'?' r':''}">${l.status}</span></div>`).join('')||'Semua beres ✨')+'</div>'}
 function monitoring(){const S=summary(),j=k=>S.reduce((a,x)=>a+x[k],0),st=(l,v,c='')=>`<div class="stat ${c}">${l}<b>${rp(v)}</b></div>`;
  const nTunggu=D.ldp.filter(l=>l.status==='Menunggu').length;
- return `<div data-t="${me.role==='user'?'Beranda':'Monitoring'}"><div class="stats">${st('Pagu',j('pagu'))}${st('Realisasi',j('real'))}${st('Komitmen',j('kom'))}${st('Sisa bisa dipakai',j('sisa'),'hi')}</div>`+
- (me.role==='user'?beranda(S):box('Monitoring DHA',CARI+table(['Uker','DHA','Pagu','Realisasi','Komitmen','Sisa','Serapan'],S.map(x=>{const p=x.pagu?Math.round((x.real+x.kom)/x.pagu*100):0;return[x.uker,x.nama,money(x.pagu),money(x.real),money(x.kom),money(x.sisa),[p,`<div class="bar"><i style="width:${Math.min(p,100)}%${p>=80?';background:#b4232a':''}"></i></div>${p}%`]]}))))+(me.role==='verifikator'?`<div class="stat spanduk"><span><b>${nTunggu} LDP menunggu verifikasi</b>Belum memotong anggaran sampai disetujui</span><button id="cek">Periksa sekarang</button></div>`:'')+'</div>'}
+ return `<div data-t="${me.role==='user'?'Beranda':'Monitoring'}"><div class="stats">${st('Pagu',j('pagu'))}${st('Realisasi',j('real'))}${st('Sisa',j('sisa'),'hi')}</div>`+
+ (me.role==='user'?beranda(S):box('Monitoring DHA',CARI+table(['Uker','DHA','Pagu','Realisasi','Sisa'],S.map(x=>[x.uker,x.nama,money(x.pagu),money(x.real),money(x.sisa)]))))+(me.role==='verifikator'?`<div class="stat spanduk"><span><b>${nTunggu} LDP menunggu verifikasi</b>Belum memotong anggaran sampai disetujui</span><button id="cek">Periksa sekarang</button></div>`:'')+'</div>'}
 
 function table(head,rows){return rows.length?`<table><tr>${head.map((h,i)=>`<th><button onclick="sortBy(this,${i})">${h} ↕</button></th>`).join('')}</tr>${rows.map(r=>`<tr>${r.map(c=>Array.isArray(c)?`<td data-v="${esc(c[0])}">${c[1]}</td>`:`<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</table>`:'Belum ada data.'}
 function sortBy(b,i){const t=b.closest('table'),d=b.dataset.d=b.dataset.d==1?-1:1,v=r=>r.cells[i].dataset.v??r.cells[i].textContent;
@@ -214,15 +214,14 @@ async function start(){
 const nm=(t,id,k='nama')=>D[t].find(x=>x.id===id)?.[k]??'-';
 function summary(){return D.dha.map(d=>{const ok=D.ldp.filter(l=>l.dha_id===d.id&&l.status==='Disetujui');
  const real=ok.reduce((s,l)=>s+ +l.nominal,0);
- const kom=D.memo_dha.filter(m=>m.dha_id===d.id).reduce((s,m)=>s+Math.max(m.rab-ok.filter(l=>l.memo_id===m.memo_id).reduce((a,l)=>a+ +l.nominal,0),0),0);
- return{uker:nm('uker',d.uker_id),nama:d.nama,pagu:+d.pagu,real,kom,sisa:d.pagu-real-kom}})}
+ return{uker:nm('uker',d.uker_id),nama:d.nama,pagu:+d.pagu,real,sisa:d.pagu-real}})}
 function csv(){const q=v=>'"'+String(v).replace(/^[=+\-@](?=\D)/,"'$&").replace(/"/g,'""')+'"';
  const r=[['Uker','No LDP','Tanggal','Uraian','No Memo','DHA','Nominal','Cara bayar','Status'],...D.ldp.map(l=>[nm('uker',l.uker_id),l.no_ldp,l.tanggal,l.uraian,nm('memo',l.memo_id,'no'),nm('dha',l.dha_id),l.nominal,l.cara,l.status])];
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+r.map(x=>x.map(q).join(';')).join('\n')],{type:'text/csv'}));a.download='kasbi.csv';a.click()}
 function render(){
  const role=me.role;
  let h=monitoring();
- if(role!=='admin')h+=box('Daftar kegiatan',table(['No. memo','Nama kegiatan','DHA','RAB'],D.memo_dha.map(x=>{const m=D.memo.find(y=>y.id===x.memo_id)||{};return[m.no,m.nama,nm('dha',x.dha_id),money(+x.rab)]})));
+ if(role!=='admin')h+=box('Daftar kegiatan',table(['No. memo','Nama kegiatan','DHA','Komitmen (RAB)','Realisasi','Sisa kegiatan'],D.memo_dha.map(x=>{const m=D.memo.find(y=>y.id===x.memo_id)||{},re=D.ldp.filter(l=>l.memo_id===x.memo_id&&l.dha_id===x.dha_id&&l.status==='Disetujui').reduce((a,l)=>a+ +l.nominal,0);return[m.no,m.nama,nm('dha',x.dha_id),money(+x.rab),money(re),money(+x.rab-re)]})));
  if(role==='verifikator')h+=box('Perlu verifikasi',table(['No. LDP','Uraian','DHA','Nominal','Aksi'],D.ldp.filter(l=>l.status==='Menunggu').map(l=>[l.no_ldp,l.uraian,nm('dha',l.dha_id),money(+l.nominal),['',`<button class="alt" onclick="putus(${l.id},'Dikembalikan')">Kembalikan</button><button onclick="putus(${l.id},'Disetujui')">Setujui</button>`]])));
  if(role==='admin'){
   h+=box('Bagi DHA ke uker',`<input id="dn" placeholder="Nama DHA"><select id="du">${opts(D.uker.map(u=>[u.id,u.nama]))}</select><input id="dp" type="number" placeholder="Pagu (Rp)"><button id="ds">Simpan</button><br><input id="un" placeholder="Uker baru"><button id="us">Tambah uker</button><p><b>Atau upload Excel daftar DHA</b> <input id="xf" type="file" accept=".xlsx,.xls,.csv"></p><div id="ximp"></div>`);
