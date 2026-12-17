@@ -150,7 +150,8 @@ function bacaLdpHtml(html){
  const uang=t=>angka(String(t).replace(/rp\.?/i,''));
  const sel=r=>[...r.cells].map(c=>rapi(c.textContent));
  const rows=[...doc.querySelectorAll('tr')].filter(r=>!r.querySelector('table')).map(sel);
- const label=re=>{for(const c of rows){const i=c.findIndex(x=>re.test(x));if(i>=0){const v=c.slice(i+1).filter(x=>x&&x!==':');if(v.length)return v[0]}}for(const s of semua){const m=s.match(new RegExp(re.source.replace(/[\^$]/g,'')+'\\s*:\\s*(.+)','i'));if(m)return m[1]}return''};
+ const LBL=/^(nama )?kegiatan$|^(dha|ha) deskripsi$|^deskripsi dha$|^dha$/i;
+ const label=re=>{for(let ri=0;ri<rows.length;ri++){const c=rows[ri],i=c.findIndex(x=>re.test(x));if(i>=0){const v=c.slice(i+1).filter(x=>x&&x!==':');if(v.length&&!LBL.test(v[0]))return v[0];const b=(rows[ri+1]||[])[i];if(b&&!LBL.test(b))return b}}for(const s of semua){const m=s.match(new RegExp(re.source.replace(/[\^$]/g,'')+'\\s*:\\s*(.+)','i'));if(m)return m[1]}return''};
  const no=(teks.match(/\bNo\.?\s*:?\s*(\d+\/[\w.\-]+\/[\w.\-\/]+)/i)||[])[1]||'';
  const B=['januari','februari','maret','april','mei','juni','juli','agustus','september','oktober','november','desember'];
  const m=teks.match(new RegExp('TANGGAL\\s*:?\\s*(\\d{1,2})\\s+('+B.join('|')+')\\s+(\\d{4})','i'));
@@ -171,19 +172,20 @@ async function wordLdp(f){
  if(/\.doc$/i.test(f.name))return say('Format .doc lama tidak bisa dibaca. Di Word: File > Save As > Word Document (.docx), lalu upload lagi.');
  let L={no:'',tanggal:'',kegiatan:'',dha:'',baris:[],total:NaN};
  try{L=bacaLdpHtml((await mammoth.convertToHtml({arrayBuffer:await f.arrayBuffer()})).value)}catch(e){say('Isi file tidak terbaca. Isi manual di bawah.')}
- const cocok=D.dha.find(d=>norm(d.nama)===norm(L.dha)),kurang=[!L.no&&'No. LDP',!L.tanggal&&'tanggal',!cocok&&'DHA',!L.baris.length&&'rincian biaya'].filter(Boolean);
+ const cocokDha=n=>{n=norm(n);return n&&(D.dha.find(d=>norm(d.nama)===n)||D.dha.find(d=>norm(d.nama).includes(n)||n.includes(norm(d.nama))))},cocok=cocokDha(L.dha),kurang=[!L.no&&'No. LDP',!L.tanggal&&'tanggal',!cocok&&'DHA',!L.baris.length&&'rincian biaya'].filter(Boolean);
  const baris=x=>`<tr><td><input class="ou" aria-label="Uraian" value="${esc(x.u)}"></td><td><input class="on" type="number" step="0.01" aria-label="Nominal" value="${x.n||''}"></td><td><input class="oc" aria-label="Cara bayar" value="${esc(x.cara)}"></td><td><button type="button" class="alt" onclick="this.closest('tr').remove();hitung()">Hapus</button></td></tr>`;
  const kosong={u:L.kegiatan,n:'',cara:''};
  P.innerHTML=(kurang.length?`<p class="pesan">Perlu dilengkapi: ${kurang.join(', ')}.</p>`:'<p>Semua terbaca ✓ Periksa sebelum diajukan.</p>')+
- `<p>DHA di dokumen: ${esc(L.dha||'-')}</p>No. LDP <input id="on" value="${esc(L.no)}"> Tanggal <input id="ot" type="date" value="${L.tanggal}"><br>DHA <select id="od" style="width:100%">${opts([['','Pilih DHA'],...D.dha.map(d=>[d.id,d.nama])])}</select><br>No. memo <select id="om"></select>
+ `<p>DHA di dokumen: ${esc(L.dha||'-')}</p>No. LDP <input id="on" value="${esc(L.no)}"> Tanggal <input id="ot" type="date" value="${L.tanggal}"><br>DHA <input id="od" list="odl" placeholder="Ketik untuk mencari DHA" style="width:100%" autocomplete="off"><datalist id="odl">${D.dha.map(d=>`<option value="${esc(d.nama)}">`).join('')}</datalist><br>No. memo <select id="om"></select>
  <table id="ob"><tr><th>Uraian</th><th>Nominal</th><th>Cara bayar</th><th></th></tr>${(L.baris.length?L.baris.map(x=>({u:x.jenis+(L.kegiatan?' - '+L.kegiatan:''),n:x.n,cara:x.cara})):[kosong]).map(baris).join('')}</table>
  <button type="button" class="alt" id="ot2">Tambah baris</button><p id="jml"></p><button id="ws">Ajukan semua</button>`;
  window.hitung=()=>{const j=[...P.querySelectorAll('#ob .on')].reduce((t,i)=>t+Math.round(i.value*100),0)/100,beda=L.total>0&&Math.abs(L.total-j)>0.001;$('jml').textContent='Total '+rp(j)+(beda?' ⚠ beda dengan total dokumen '+rp(L.total):' ✓');return beda};
- const memo=()=>{const d=+$('od').value;$('om').innerHTML=opts(D.memo.filter(m=>D.memo_dha.some(x=>x.memo_id===m.id&&x.dha_id===d)).map(m=>[m.id,m.no+' · '+m.nama]))||'<option value="">Belum ada memo untuk DHA ini</option>'};
- if(cocok)$('od').value=cocok.id;memo();hitung();hias();$('od').onchange=memo;$('ob').oninput=hitung;
+ const idDha=()=>(D.dha.find(d=>norm(d.nama)===norm($('od').value))||{}).id||0;
+ const memo=()=>{const d=idDha();$('om').innerHTML=!d?'<option value="">Pilih DHA dulu</option>':(opts(D.memo.filter(m=>D.memo_dha.some(x=>x.memo_id===m.id&&x.dha_id===d)).map(m=>[m.id,m.no+' · '+m.nama]))||'<option value="">Belum ada memo untuk DHA ini (minta verifikator input memo)</option>')};
+ if(cocok)$('od').value=cocok.nama;memo();hitung();hias();$('od').oninput=memo;$('ob').oninput=hitung;
  $('ot2').onclick=()=>{$('ob').tBodies[0].insertAdjacentHTML('beforeend',baris(kosong));hias()};
  $('ws').onclick=async()=>{
-  const no=$('on').value.trim(),tanggal=$('ot').value,d=+$('od').value,m=+$('om').value;
+  const no=$('on').value.trim(),tanggal=$('ot').value,d=idDha(),m=+$('om').value;
   const data=[...$('ob').rows].slice(1).map(r=>({uraian:r.querySelector('.ou').value.trim(),nominal:+r.querySelector('.on').value,cara:r.querySelector('.oc').value}));
   if(!no||!tanggal||!d||!m||!data.length||data.some(x=>!x.uraian||!(x.nominal>0)))return say('Lengkapi No. LDP, tanggal, DHA, memo, uraian, dan nominal.');
   if(hitung()&&!confirm('Total berbeda dengan dokumen. Tetap ajukan?'))return;
