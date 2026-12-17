@@ -1,0 +1,205 @@
+<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>KASBI</title>
+<style>
+body{margin:0;font:15px/1.5 Inter,system-ui,sans-serif;color:#0b3a4a;background:linear-gradient(#d6eefbb8,#d6eefbb8),url(latar.png) center top/cover fixed #d6eefb}
+body.masuk{background:url(latar.png) center/cover fixed #6fbde3}.masuk main{max-width:460px}
+main{max-width:1216px;margin:auto;padding:24px}section,header,.stat{background:#fff;border-radius:24px;padding:22px;margin-bottom:16px;overflow-x:auto}
+h1,h2{margin:0 0 8px;font-family:'Space Grotesk',Inter,sans-serif}h1{font-size:34px}h2{font-size:20px}
+table{width:100%;border-collapse:collapse;font-size:14px}td,th{text-align:left;padding:12px 8px;border-bottom:1px solid #e3f1fa}th button{all:unset;cursor:pointer;font-weight:700}
+input,select,button{font:14px Inter,sans-serif;min-height:44px;border-radius:12px;border:2px solid #bcdcef;padding:0 12px;margin:4px;max-width:100%;box-sizing:border-box;background:#fff;color:#0b3a4a}
+button{border-radius:99px;background:#b4232a;border-color:#b4232a;color:#fff;font-weight:700;cursor:pointer;padding:0 18px}
+button.alt,nav button{background:#fff;color:#0b3a4a;border-color:#0b3a4a}nav button.on{background:#0b3a4a;color:#fff}
+button svg{width:18px;height:18px;vertical-align:-4px;margin-right:6px;fill:none;stroke:currentColor;stroke-width:2.8;stroke-linecap:round;stroke-linejoin:round}
+.masuk input,.masuk select,.masuk button{width:100%;margin:5px 0}.stats{display:flex;flex-wrap:wrap;gap:16px}.stat{flex:1;min-width:200px}.stat b{display:block;font:700 24px 'Space Grotesk',sans-serif}.stat.hi{background:#8fd0f2}
+.bar{height:10px;min-width:120px;border-radius:99px;background:#e3f1fa}.bar i{display:block;height:10px;border-radius:99px;background:#12749f}
+#msg{font-weight:700;color:#b4232a}header b{font:700 24px 'Space Grotesk',sans-serif;margin-right:12px}
+</style></head><body><main><header><b>✿ KASBI</b><span id="who"></span><nav id="nav"></nav><small>Kendali dan Monitoring Anggaran Bayangan Bank Indonesia</small><div id="msg" role="status"></div></header><div id="app"></div></main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script>addEventListener('error',e=>document.getElementById('msg').textContent='Error: '+e.message+(e.filename&&e.filename.includes('config')?' (periksa config.js)':''));</script>
+<script src="config.js"></script>
+<script>if(typeof URL_DB==='undefined')document.getElementById('msg').textContent='config.js tidak ditemukan atau isinya salah. Pastikan satu folder dengan index.html.';</script>
+<script>
+const sb=supabase.createClient(URL_DB,KEY), $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const rp=n=>'Rp'+Number(n).toLocaleString('id-ID',{minimumFractionDigits:2});
+const say=t=>$('msg').textContent=t||'';
+const run=async q=>{const{data,error}=await q;if(error){say(error.message);throw error}return data};
+const box=(t,h)=>`<section data-t="${TAB[t]||''}"><h2>${t}</h2>${h}</section>`;
+const opts=a=>a.map(([v,t])=>`<option value="${esc(v)}">${esc(t)}</option>`).join('');
+let me,D={},tab;
+const IK={Monitoring:'M5 20v-7M12 20V5M19 20v-10',Kegiatan:'M7 4h10v16H7zM10 9h4M10 13h4',Upload:'M12 16V4M7 9l5-5 5 5M5 20h14',Realisasi:'M4 7h16v11H4zM4 11h16',Verifikasi:'M5 12l5 5 9-10',Akun:'M12 4a4 4 0 100 8 4 4 0 000-8zM4 20c2-6 14-6 16 0','DHA':'M12 5v14M5 12h14'};
+const ik=k=>`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${IK[k]}"/></svg>`;
+const TAB={'Monitoring DHA':'Monitoring','Bagi DHA ke uker':'DHA','Persetujuan akun':'Akun','Input memo':'Kegiatan','Daftar kegiatan':'Kegiatan','Upload LDP (Word)':'Upload','Atau input manual':'Upload','Perlu verifikasi':'Verifikasi','Realisasi':'Realisasi'};
+function tabs(){
+ const all=[...$('app').querySelectorAll(':scope>[data-t]')],list=[...new Set(all.map(x=>x.dataset.t))];
+ if(!list.includes(tab))tab=list[0];
+ $('nav').innerHTML=list.map(t=>`<button data-go="${t}" class="${t===tab?'on':''}">${ik(t)}${t}</button>`).join('');
+ all.forEach(x=>x.hidden=x.dataset.t!==tab);
+ $('nav').onclick=e=>{const b=e.target.closest('[data-go]');if(b){tab=b.dataset.go;say();tabs()}};
+}
+function cari(el){const q=el.value.toLowerCase();el.closest('section').querySelectorAll('tr:not(:first-child),.rab').forEach(r=>r.hidden=!r.textContent.toLowerCase().includes(q))}
+const CARI='<input type="search" placeholder="Cari DHA…" aria-label="Cari" oninput="cari(this)">';
+function monitoring(){const S=summary(),j=k=>S.reduce((a,x)=>a+x[k],0),st=(l,v,c='')=>`<div class="stat ${c}">${l}<b>${rp(v)}</b></div>`;
+ return `<div data-t="Monitoring"><div class="stats">${st('Pagu',j('pagu'))}${st('Realisasi',j('real'))}${st('Komitmen',j('kom'))}${st('Sisa bisa dipakai',j('sisa'),'hi')}</div>`+
+ box('Monitoring DHA',CARI+table(['Uker','DHA','Pagu','Realisasi','Komitmen','Sisa','Serapan'],S.map(x=>{const p=x.pagu?Math.round((x.real+x.kom)/x.pagu*100):0;return[x.uker,x.nama,money(x.pagu),money(x.real),money(x.kom),money(x.sisa),[p,`<div class="bar"><i style="width:${Math.min(p,100)}%${p>=80?';background:#b4232a':''}"></i></div>${p}%`]]})))+'</div>'}
+
+function table(head,rows){return rows.length?`<table><tr>${head.map((h,i)=>`<th><button onclick="sortBy(this,${i})">${h} ↕</button></th>`).join('')}</tr>${rows.map(r=>`<tr>${r.map(c=>Array.isArray(c)?`<td data-v="${esc(c[0])}">${c[1]}</td>`:`<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</table>`:'Belum ada data.'}
+function sortBy(b,i){const t=b.closest('table'),d=b.dataset.d=b.dataset.d==1?-1:1,v=r=>r.cells[i].dataset.v??r.cells[i].textContent;
+ [...t.rows].slice(1).sort((x,y)=>d*v(x).localeCompare(v(y),'id',{numeric:true})).forEach(r=>t.tBodies[0].append(r))}
+const money=n=>[n,rp(n)];
+
+// ---- baca Word ----
+const norm=s=>String(s??'').replace(/\s+/g,' ').trim().toLowerCase();
+function angka(t){t=String(t).replace(/rp|\s/gi,'').replace(/,-$/,'');return /^(\d{1,3}(\.\d{3})+|\d+)(,\d{1,2})?$/.test(t)?Number(t.replace(/\./g,'').replace(',','.')):NaN}
+function tgl(t){const m=String(t).match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})$/),v=m?`${m[3]}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}`:String(t);const d=new Date(v);return /^\d{4}-\d\d-\d\d$/.test(v)&&!isNaN(d)&&d.toISOString().startsWith(v)?v:''}
+async function bacaWord(file,wajib){
+ const{value}=await mammoth.convertToHtml({arrayBuffer:await file.arrayBuffer()});
+ const doc=new DOMParser().parseFromString(value,'text/html');
+ const info=l=>{for(const p of doc.querySelectorAll('p,h1,h2')){const m=p.textContent.match(new RegExp('^\\s*'+l+'\\s*:\\s*(.+)$','i'));if(m)return m[1].trim()}return''};
+ for(const t of doc.querySelectorAll('table')){
+  const[h,...r]=[...t.rows].map(x=>[...x.cells].map(c=>c.textContent.trim()));
+  const i=wajib.map(w=>h.findIndex(x=>norm(x)===norm(w)));
+  if(i.every(x=>x>=0))return{info,rows:r.filter(x=>x.some(Boolean)).map(x=>Object.fromEntries(wajib.map((w,n)=>[w,x[i[n]]??''])))}}
+ throw new Error('Tabel dengan kolom '+wajib.join(', ')+' tidak ditemukan.');
+}
+async function wordMemo(f){
+ try{const{info,rows}=await bacaWord(f,['DHA','RAB']),total={};
+  for(const r of rows){const d=D.dha.find(x=>norm(x.nama)===norm(r.DHA)),n=angka(r.RAB);
+   if(!d)throw new Error(`DHA "${r.DHA}" tidak ada di uker Anda.`);if(!(n>0))throw new Error(`RAB "${r.RAB}" tidak terbaca.`);total[d.id]=(total[d.id]||0)+n}
+  $('mn').value=info('No\\.? Memo');$('mm').value=info('Nama Kegiatan');
+  document.querySelectorAll('[data-dha]').forEach(i=>i.value=total[i.dataset.dha]||'');say('Terbaca. Periksa lalu klik Simpan memo.');
+ }catch(e){say(e.message)}
+}
+async function wordLdp(f){
+ $('prev').innerHTML='';
+ try{const{info,rows}=await bacaWord(f,['No. Memo','DHA','Uraian','Nominal','Vendor','Cara Bayar']);
+  const no=info('No\\.? LDP'),tanggal=tgl(info('Tanggal'));
+  if(!no||!tanggal)throw new Error('Isi "No. LDP:" dan "Tanggal: hh/bb/tttt" di dokumen.');
+  const data=rows.map(r=>{const m=D.memo.find(x=>norm(x.no)===norm(r['No. Memo']));
+   const x=m&&D.memo_dha.find(y=>y.memo_id===m.id&&norm(nm('dha',y.dha_id))===norm(r.DHA)),n=angka(r.Nominal);
+   const salah=!m?'Memo belum terdaftar':!x?'DHA tidak terdaftar di memo':!(n>0)?'Nominal tidak terbaca':!r.Uraian?'Uraian kosong':'';
+   return{r,n,salah,isi:{uker_id:me.uker_id,no_ldp:no,tanggal,uraian:r.Uraian,memo_id:m?.id,dha_id:x?.dha_id,nominal:n,vendor:r.Vendor,cara:r['Cara Bayar']}}});
+  if(!data.length)throw new Error('Tabel masih kosong.');
+  const ok=data.every(d=>!d.salah);
+  $('prev').innerHTML=`<p>No. LDP ${esc(no)}, ${tanggal}, total ${rp(data.reduce((a,d)=>a+(d.n||0),0))}</p>`+table(['No. memo','DHA','Uraian','Nominal','Cek'],data.map(d=>[d.r['No. Memo'],d.r.DHA,d.r.Uraian,d.r.Nominal,d.salah||'✓']))+(ok?'Scan PDF bukti <input id="wf" type="file" accept="application/pdf"><button id="ws">Ajukan semua</button>':'<p>Perbaiki dokumen Word, lalu upload ulang.</p>');
+  say();
+  if(ok)$('ws').onclick=async()=>{
+   const pdf=$('wf').files[0];if(!pdf)return say('Lampirkan scan PDF.');
+   if(D.ldp.some(l=>l.no_ldp===no)&&!confirm('No. LDP ini sudah pernah dicatat. Tetap ajukan?'))return;
+   $('ws').disabled=true;
+   try{const path=`${me.uker_id}/${crypto.randomUUID()}.pdf`;await run(sb.storage.from('bukti').upload(path,pdf));
+    await run(sb.from('ldp').insert(data.map(d=>({...d.isi,file_path:path}))));start()}catch(e){$('ws').disabled=false}};
+ }catch(e){say(e.message)}
+}
+
+// ---- impor DHA dari Excel ----
+let WB;
+function kolom(){
+ const a=XLSX.utils.sheet_to_json(WB.Sheets[$('xs').value],{header:1,defval:''}),h=a[+$('xh').value-1]||[];
+ const o=h.map((v,i)=>[i,XLSX.utils.encode_col(i)+' · '+v]);
+ $('xn').innerHTML=opts(o);$('xp').innerHTML=opts(o);$('xu').innerHTML=opts([['','(pakai uker pilihan)'],...o]);
+ const cari=(el,re,d)=>{const i=h.findIndex(v=>re.test(String(v)));$(el).value=i>=0?i:d};
+ cari('xn',/ha deskripsi|dha|nama/i,0);cari('xp',/pagu|anggaran|nominal/i,1);cari('xu',/uker|unit/i,'');
+ $('xprev').innerHTML='';
+}
+const nilai=v=>{if(typeof v==='number')return v;const t=String(v).trim();return /^\d{1,3}(,\d{3})+(\.\d+)?$|^\d+\.\d{2}$/.test(t)?Number(t.replace(/,/g,'')):angka(t)};
+function lihatImpor(){
+ const a=XLSX.utils.sheet_to_json(WB.Sheets[$('xs').value],{header:1,defval:''}).slice(+$('xh').value),g=new Map();let gagal=0;
+ for(const r of a){const nama=String(r[$('xn').value]??'').replace(/^'/,'').trim();
+  if(!nama||/^(grand )?total/i.test(nama))continue;
+  const p=nilai(r[$('xp').value]);if(!(p>=0)){gagal++;continue}
+  const uk=$('xu').value===''?'':String(r[$('xu').value]??'').trim(),k=norm(nama)+'|'+norm(uk),d=g.get(k)||{nama,uk,sen:0,n:0};
+  d.sen+=Math.round(p*100);d.n++;g.set(k,d)}
+ const data=[...g.values()].filter(d=>d.sen>0),total=data.reduce((t,d)=>t+d.sen,0)/100;
+ const pilih=d=>{const u=D.uker.find(x=>norm(x.nama)===norm(d.uk||nm('uker',+$('xd').value)));
+  return `<select class="xr" aria-label="Uker"><option value="">Lewati</option>${D.uker.map(x=>`<option value="${x.id}"${u?.id===x.id?' selected':''}>${esc(x.nama)}</option>`).join('')}</select>`};
+ $('xprev').innerHTML=`<p>${data.length} DHA, total ${rp(total)}. Dilewati: ${g.size-data.length} DHA bernilai nol, ${gagal} baris tidak terbaca. Atur uker tiap DHA.</p>`+
+  table(['DHA','Jumlah baris','Pagu','Uker'],data.map((d,i)=>[['',`<div style="white-space:normal;min-width:320px" data-i="${i}">${esc(d.nama)}</div>`],d.n,money(d.sen/100),['',pilih(d)]]))+'<button id="xok">Simpan DHA</button>';
+ $('xok').onclick=async()=>{
+  const m=new Map();
+  for(const tr of $('xprev').querySelectorAll('tr')){const c=tr.querySelector('[data-i]'),u=+tr.querySelector('.xr')?.value;if(!c||!u)continue;
+   const d=data[c.dataset.i],k=norm(d.nama)+'|'+u,x=m.get(k)||{nama:d.nama,uker_id:u,pagu:0};x.pagu=Math.round((x.pagu*100)+d.sen)/100;m.set(k,x)}
+  if(!m.size)return say('Belum ada DHA yang diberi uker.');
+  await run(sb.from('dha').upsert([...m.values()],{onConflict:'nama,uker_id,tahun'}));await start();say(m.size+' DHA tersimpan.')};
+}
+async function bukaExcel(f){
+ try{WB=XLSX.read(await f.arrayBuffer());
+  $('ximp').innerHTML=`Sheet <select id="xs">${opts(WB.SheetNames.map(n=>[n,n]))}</select> Baris judul <input id="xh" type="number" min="1" value="1"><br>Kolom nama DHA <select id="xn"></select> Kolom pagu <select id="xp"></select> Kolom uker <select id="xu"></select> Uker pilihan <select id="xd">${opts(D.uker.map(u=>[u.id,u.nama]))}</select><button id="xl">Lihat hasil</button><div id="xprev"></div>`;
+  const b=XLSX.utils.sheet_to_json(WB.Sheets[WB.SheetNames[0]],{header:1,defval:''}).findIndex(r=>r.some(v=>/dha|ha deskripsi/i.test(v))&&r.some(v=>/anggaran|pagu/i.test(v)));if(b>=0)$('xh').value=b+1;
+  $('xs').onchange=$('xh').onchange=kolom;$('xl').onclick=lihatImpor;kolom();say();
+ }catch(e){say('File tidak terbaca: '+e.message)}
+}
+
+async function auth(){
+ const u=await run(sb.from('uker').select().order('nama'));
+ document.body.className='masuk';$('nav').innerHTML='';
+ $('app').innerHTML=box('Masuk',`<input id="e" type="email" placeholder="Email"><input id="p" type="password" placeholder="Password"><button id="in">Masuk</button><button class="alt" id="keD">Belum punya akun? Daftar</button>`)+
+ box('Daftar akun',`<input id="n" placeholder="Nama"><input id="re" type="email" placeholder="Email"><input id="rp" type="password" placeholder="Password (min. 8)"><select id="u">${opts(u.map(x=>[x.id,x.nama]))}</select><select id="r">${opts([['user','User'],['verifikator','Verifikator']])}</select><button id="up">Ajukan akun</button><button class="alt" id="keM">Sudah punya akun? Masuk</button>`);
+ const [sm,sd]=$('app').children;sd.hidden=true;$('keD').onclick=()=>{sm.hidden=true;sd.hidden=false};$('keM').onclick=()=>{sd.hidden=true;sm.hidden=false};
+ $('in').onclick=async()=>{await run(sb.auth.signInWithPassword({email:$('e').value,password:$('p').value}));start()};
+ $('up').onclick=async()=>{if($('rp').value.length<8)return say('Password minimal 8 karakter.');await run(sb.auth.signUp({email:$('re').value,password:$('rp').value,options:{data:{nama:$('n').value,uker_id:$('u').value,role:$('r').value}}}));say('Terdaftar. Tunggu persetujuan admin.')};
+}
+async function start(){
+ say();const{data:{session}}=await sb.auth.getSession();
+ if(!session){$('who').innerHTML='';return auth()}
+ document.body.className='';
+ me=await run(sb.from('profil').select().eq('id',session.user.id).single());
+ $('who').innerHTML=`${esc(me.nama)} · ${me.role} <button id="out" class="alt">Keluar</button>`;
+ $('out').onclick=async()=>{await sb.auth.signOut();start()};
+ if(me.status!=='aktif'){$('app').innerHTML=box('Akun belum aktif','Menunggu persetujuan admin.');return}
+ for(const t of['uker','profil','dha','memo','memo_dha','ldp'])D[t]=await run(sb.from(t).select().limit(1000));
+ render();
+}
+const nm=(t,id,k='nama')=>D[t].find(x=>x.id===id)?.[k]??'-';
+function summary(){return D.dha.map(d=>{const ok=D.ldp.filter(l=>l.dha_id===d.id&&l.status==='Disetujui');
+ const real=ok.reduce((s,l)=>s+ +l.nominal,0);
+ const kom=D.memo_dha.filter(m=>m.dha_id===d.id).reduce((s,m)=>s+Math.max(m.rab-ok.filter(l=>l.memo_id===m.memo_id).reduce((a,l)=>a+ +l.nominal,0),0),0);
+ return{uker:nm('uker',d.uker_id),nama:d.nama,pagu:+d.pagu,real,kom,sisa:d.pagu-real-kom}})}
+function csv(){const q=v=>'"'+String(v).replace(/^[=+\-@](?=\D)/,"'$&").replace(/"/g,'""')+'"';
+ const r=[['Uker','No LDP','Tanggal','Uraian','No Memo','DHA','Nominal','Vendor','Cara bayar','Status'],...D.ldp.map(l=>[nm('uker',l.uker_id),l.no_ldp,l.tanggal,l.uraian,nm('memo',l.memo_id,'no'),nm('dha',l.dha_id),l.nominal,l.vendor,l.cara,l.status])];
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+r.map(x=>x.map(q).join(';')).join('\n')],{type:'text/csv'}));a.download='kasbi.csv';a.click()}
+function render(){
+ const role=me.role;
+ let h=monitoring();
+ if(role!=='admin')h+=box('Daftar kegiatan',table(['No. memo','Nama kegiatan','DHA','RAB'],D.memo_dha.map(x=>{const m=D.memo.find(y=>y.id===x.memo_id)||{};return[m.no,m.nama,nm('dha',x.dha_id),money(+x.rab)]})));
+ if(role==='verifikator')h+=box('Perlu verifikasi',table(['No. LDP','Uraian','DHA','Nominal','Aksi'],D.ldp.filter(l=>l.status==='Menunggu').map(l=>[l.no_ldp,l.uraian,nm('dha',l.dha_id),money(+l.nominal),['',`<button class="alt" onclick="lihat(${l.id})">Lihat scan</button><button class="alt" onclick="putus(${l.id},'Dikembalikan')">Kembalikan</button><button onclick="putus(${l.id},'Disetujui')">Setujui</button>`]])));
+ if(role==='admin'){
+  h+=box('Bagi DHA ke uker',`<input id="dn" placeholder="Nama DHA"><select id="du">${opts(D.uker.map(u=>[u.id,u.nama]))}</select><input id="dp" type="number" placeholder="Pagu (Rp)"><button id="ds">Simpan</button><br><input id="un" placeholder="Uker baru"><button id="us">Tambah uker</button><p><b>Atau upload Excel daftar DHA</b> <input id="xf" type="file" accept=".xlsx,.xls,.csv"></p><div id="ximp"></div>`);
+  h+=box('Persetujuan akun',table(['Nama','Uker','Role','Aksi'],D.profil.filter(p=>p.status==='menunggu').map(p=>[p.nama,nm('uker',p.uker_id),p.role,['',`<button onclick="akun('${p.id}','aktif')">Setujui</button><button onclick="akun('${p.id}','ditolak')">Tolak</button>`]])));
+ }
+ if(role==='verifikator')h+=box('Input memo',`Isi dari Word <input id="mw" type="file" accept=".docx"><br><input id="mn" placeholder="No. memo"><input id="mm" placeholder="Nama kegiatan"><p>Isi RAB pada DHA yang dibebankan saja:</p>${CARI}<div style="max-height:360px;overflow:auto">${D.dha.map(d=>`<div class="rab">${esc(d.nama)} <input type="number" data-dha="${d.id}" placeholder="RAB (Rp)"></div>`).join('')}</div><button id="ms">Simpan memo</button>`);
+ if(role==='user')h+=box('Upload LDP (Word)','<input id="lw" type="file" accept=".docx" aria-label="File Word LDP"><div id="prev"></div>')+box('Atau input manual',`<input id="ln" placeholder="No. LDP"><input id="lt" type="date" aria-label="Tanggal LDP"><input id="lu" placeholder="Uraian"><select id="lm"></select><select id="ld"></select><input id="lv" type="number" step="0.01" placeholder="Nominal (Rp)"><input id="lx" placeholder="Vendor"><input id="lc" placeholder="Cara bayar"><br>Scan PDF <input id="lf" type="file" accept="application/pdf"><button id="ls">Ajukan</button>`);
+ h+=box('Realisasi',`<button id="ex">Export CSV</button>`+table(['No. LDP','Uraian','Nominal','No. memo','DHA','Vendor','Status','Aksi'],D.ldp.map(l=>[l.no_ldp,l.uraian,money(l.nominal),nm('memo',l.memo_id,'no'),nm('dha',l.dha_id),l.vendor,l.status,['',`<button onclick="lihat(${l.id})">Scan</button>`+(role==='verifikator'&&l.status==='Menunggu'?`<button onclick="putus(${l.id},'Disetujui')">Setujui</button><button onclick="putus(${l.id},'Dikembalikan')">Kembalikan</button>`:'')]])));
+ $('app').innerHTML=h;$('ex').onclick=csv;tabs();
+ if(role==='admin'){
+  $('ds').onclick=async()=>{await run(sb.from('dha').upsert({nama:$('dn').value.trim(),uker_id:+$('du').value,pagu:+$('dp').value},{onConflict:'nama,uker_id,tahun'}));start()};
+  $('xf').onchange=e=>e.target.files[0]&&bukaExcel(e.target.files[0]);
+  $('us').onclick=async()=>{await run(sb.from('uker').insert({nama:$('un').value.trim()}));start()};
+ }
+ if(role==='verifikator')$('mw').onchange=e=>e.target.files[0]&&wordMemo(e.target.files[0]);
+ if(role==='user')$('lw').onchange=e=>e.target.files[0]&&wordLdp(e.target.files[0]);
+ if(role==='verifikator')$('ms').onclick=async()=>{
+  const rows=[...document.querySelectorAll('[data-dha]')].filter(i=>+i.value>0);
+  if(!$('mn').value.trim()||!rows.length)return say('Isi No. memo dan minimal satu RAB.');
+  const m=await run(sb.from('memo').insert({no:$('mn').value.trim(),nama:$('mm').value,uker_id:me.uker_id}).select().single());
+  try{await run(sb.from('memo_dha').insert(rows.map(i=>({memo_id:m.id,dha_id:+i.dataset.dha,rab:+i.value}))))}catch(e){await sb.from('memo').delete().eq('id',m.id);return}
+  start()};
+ if(role==='user'){
+  $('lm').innerHTML=opts(D.memo.map(m=>[m.id,m.no+' · '+m.nama]));
+  const isi=()=>$('ld').innerHTML=opts(D.memo_dha.filter(x=>x.memo_id==$('lm').value).map(x=>[x.dha_id,nm('dha',x.dha_id)]));$('lm').onchange=isi;isi();
+  $('ls').onclick=async()=>{
+   const f=$('lf').files[0];
+   if(!f||!$('ln').value||!$('lt').value||!$('lu').value||!$('ld').value||!(+$('lv').value>0))return say('Lengkapi No. LDP, tanggal, uraian, memo, DHA, nominal, dan scan PDF.');
+   if(D.ldp.some(l=>l.no_ldp===$('ln').value)&&!confirm('No. LDP ini sudah pernah dicatat. Tetap ajukan?'))return;
+   $('ls').disabled=true;
+   try{const path=`${me.uker_id}/${crypto.randomUUID()}.pdf`;await run(sb.storage.from('bukti').upload(path,f));
+   await run(sb.from('ldp').insert({uker_id:me.uker_id,no_ldp:$('ln').value,tanggal:$('lt').value,uraian:$('lu').value,memo_id:+$('lm').value,dha_id:+$('ld').value,nominal:+$('lv').value,vendor:$('lx').value,cara:$('lc').value,file_path:path}));start()}
+   catch(e){$('ls').disabled=false}};
+ }
+}
+async function akun(id,status){await run(sb.from('profil').update({status}).eq('id',id));start()}
+async function putus(id,status){await run(sb.from('ldp').update({status}).eq('id',id));start()}
+async function lihat(id){const d=await run(sb.storage.from('bukti').createSignedUrl(D.ldp.find(l=>l.id===id).file_path,60));location.href=d.signedUrl}
+start();
+</script></body></html>
