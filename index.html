@@ -12,7 +12,28 @@ button svg{width:18px;height:18px;vertical-align:-4px;margin-right:6px;fill:none
 .masuk input,.masuk select,.masuk button{width:100%;margin:5px 0}.stats{display:flex;flex-wrap:wrap;gap:16px}.stat{flex:1;min-width:200px}.stat b{display:block;font:700 24px 'Space Grotesk',sans-serif}.stat.hi{background:#8fd0f2}
 .bar{height:10px;min-width:120px;border-radius:99px;background:#e3f1fa}.bar i{display:block;height:10px;border-radius:99px;background:#12749f}
 #msg{font-weight:700;color:#b4232a}header b{font:700 24px 'Space Grotesk',sans-serif;margin-right:12px}
-</style></head><body><main><header><b>✿ KASBI</b><span id="who"></span><nav id="nav"></nav><small>Kendali dan Monitoring Anggaran Bayangan Bank Indonesia</small><div id="msg" role="status"></div></header><div id="app"></div></main>
+.stats{flex:none}@media(max-width:799px){.dua{flex-direction:column}}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:14px 22px}#nav{margin-left:auto}.masuk header{justify-content:center;text-align:center}.masuk #nav,.masuk #who{display:none}
+[hidden]{display:none!important}
+header small{display:block;max-width:250px;line-height:1.3}header small+div:empty{display:none}header br{display:none}#nav button{padding:0 12px;margin:2px}#who{white-space:nowrap}
+@media(min-width:800px) and (min-height:520px){
+body:not(.masuk){height:100vh;overflow:hidden}
+body:not(.masuk) main{height:100%;box-sizing:border-box;display:flex;flex-direction:column;padding:16px 24px}
+body:not(.masuk) header{flex:none}
+body:not(.masuk) #app{flex:1;min-height:0;overflow:auto}
+div[data-t=Beranda]{height:100%;display:flex;flex-direction:column}
+div[data-t=Monitoring]{height:100%;display:flex;flex-direction:column}
+div[data-t=Monitoring]>section{flex:1;min-height:0;overflow:auto;margin:0}
+.stat{padding:14px 20px}
+div[data-t=Monitoring] tr:first-child th{position:sticky;top:-22px;background:#fff}
+}
+body:not(.masuk) header{background:none;padding:0;margin:0 0 8px;overflow:visible}body:not(.masuk) header small{display:none}
+#judul{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:end;gap:12px;margin-bottom:14px;flex:none}#judul h1{font-size:40px;margin:0;text-shadow:0 0 12px #fff}#judul h1 svg{width:38px;height:38px;vertical-align:-3px;margin-right:10px}
+dialog{border:0;border-radius:28px;padding:24px;width:min(1040px,94vw);max-height:90vh;color:#0b3a4a}dialog::backdrop{background:#0b3a4acc}dialog section{padding:0 6px;box-shadow:none}.pesan{color:#b4232a;font-weight:700}
+.dua{display:flex;gap:16px;flex:1;min-height:0}.dua>section{overflow:auto;margin:0;flex:2}.dua>section+section{flex:1}
+.item{display:flex;justify-content:space-between;gap:12px;margin:14px 0 6px}.tag{border-radius:99px;padding:4px 12px;font-size:12px;background:#cdeafa;white-space:nowrap;height:fit-content}.tag.r{background:#ffd9cc}
+.spanduk{display:flex;justify-content:space-between;align-items:center;flex:none;margin:12px 0 0}
+</style></head><body><main><header><div><b>✿ KASBI</b><br><small>Kendali dan Monitoring Anggaran Bayangan Bank Indonesia</small><div id="msg" role="status"></div></div><nav id="nav"></nav><span id="who"></span></header><div id="judul"></div><div id="app"></div></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
@@ -23,12 +44,30 @@ button svg{width:18px;height:18px;vertical-align:-4px;margin-right:6px;fill:none
 const sb=supabase.createClient(URL_DB,KEY), $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const rp=n=>'Rp'+Number(n).toLocaleString('id-ID',{minimumFractionDigits:2});
-const say=t=>$('msg').textContent=t||'';
+const say=t=>{$('msg').textContent=t||'';const p=document.querySelector('dialog[open] .pesan');if(p)p.textContent=t||''};
 const run=async q=>{const{data,error}=await q;if(error){say(error.message);throw error}return data};
 const box=(t,h)=>`<section data-t="${TAB[t]||''}"><h2>${t}</h2>${h}</section>`;
 const opts=a=>a.map(([v,t])=>`<option value="${esc(v)}">${esc(t)}</option>`).join('');
 let me,D={},tab;
 const IK={Monitoring:'M5 20v-7M12 20V5M19 20v-10',Kegiatan:'M7 4h10v16H7zM10 9h4M10 13h4',Upload:'M12 16V4M7 9l5-5 5 5M5 20h14',Realisasi:'M4 7h16v11H4zM4 11h16',Verifikasi:'M5 12l5 5 9-10',Akun:'M12 4a4 4 0 100 8 4 4 0 000-8zM4 20c2-6 14-6 16 0','DHA':'M12 5v14M5 12h14'};
+Object.assign(IK,{Beranda:'M4 11l8-7 8 7v9H4z',Export:'M12 4v12M7 11l5 5 5-5M5 20h14',Tambah:'M12 5v14M5 12h14',Setujui:'M5 12l5 5 9-10',Simpan:'M5 12l5 5 9-10',Ajukan:'M5 12l5 5 9-10',Tolak:'M6 6l12 12M18 6L6 18',Tutup:'M6 6l12 12M18 6L6 18',Lihat:'M11 4a7 7 0 100 14 7 7 0 000-14zM16 16l4 4',Periksa:'M11 4a7 7 0 100 14 7 7 0 000-14zM16 16l4 4',Scan:'M11 4a7 7 0 100 14 7 7 0 000-14zM16 16l4 4',Kembalikan:'M9 7L4 12l5 5M4 12h11a5 5 0 010 10',Masuk:'M5 12h14M13 6l6 6-6 6',Belum:'M5 12h14M13 6l6 6-6 6',Sudah:'M5 12h14M13 6l6 6-6 6',Verifikasi:'M12 3l8 3v6c0 5-8 9-8 9s-8-4-8-9V6z'});
+function hias(){document.querySelectorAll('button').forEach(b=>{if(b.querySelector('svg')||b.closest('th'))return;const k=b.textContent.trim().split(' ')[0];if(IK[k])b.insertAdjacentHTML('afterbegin',ik(k))})}
+const BUNGA=`<svg viewBox="0 0 40 40" aria-hidden="true"><g fill="#b4232a">${[[20,9],[31,17],[27,30],[13,30],[9,17]].map(([x,y])=>`<circle cx="${x}" cy="${y}" r="8"/>`).join('')}</g><circle cx="20" cy="21" r="8" fill="#fff"/><circle cx="20" cy="21" r="3" fill="#0b3a4a"/></svg>`;
+function judul(){
+ const uk=me.uker_id?nm('uker',me.uker_id):'Semua uker',T={Beranda:'Halo, '+uk+' 👋',Monitoring:'Monitoring DHA',DHA:'Atur DHA',Akun:'Persetujuan akun',Verifikasi:'Perlu verifikasi'}[tab]||tab;
+ let a='';if(me.role==='verifikator'&&tab==='Kegiatan')a='<button data-buka="dm">Tambah kegiatan</button>';
+ if(me.role==='user')a='<button data-buka="dl">Upload LDP</button>';
+ $('judul').innerHTML=`<div><h1>${BUNGA}${esc(T)}</h1>${esc(uk)} · Tahun anggaran 2026</div><div>${a}<button class="alt" id="xp">Export Excel</button></div>`;
+ $('xp').onclick=excel;const b=$('judul').querySelector('[data-buka]');if(b)b.onclick=()=>{say();$(b.dataset.buka).showModal()};hias();
+}
+function excel(){const w=XLSX.utils.book_new(),add=(n,r)=>XLSX.utils.book_append_sheet(w,XLSX.utils.json_to_sheet(r),n);
+ add('Monitoring',summary().map(x=>({Uker:x.uker,DHA:x.nama,Pagu:x.pagu,Realisasi:x.real,Komitmen:x.kom,Sisa:x.sisa})));
+ add('Realisasi',D.ldp.map(l=>({Uker:nm('uker',l.uker_id),'No LDP':l.no_ldp,Tanggal:l.tanggal,Uraian:l.uraian,'No Memo':nm('memo',l.memo_id,'no'),DHA:nm('dha',l.dha_id),Nominal:+l.nominal,Vendor:l.vendor,'Cara bayar':l.cara,Status:l.status})));
+ XLSX.writeFile(w,'KASBI.xlsx')}
+function popup(){[['dm',['Input memo']],['dl',['Upload LDP (Word)','Atau input manual']]].forEach(([id,judulnya])=>{
+ const sec=[...$('app').querySelectorAll(':scope>section')].filter(x=>judulnya.includes(x.querySelector('h2').textContent));if(!sec.length)return;
+ const d=document.createElement('dialog');d.id=id;d.innerHTML='<form method="dialog" style="text-align:right"><button class="alt">Tutup</button></form><div class="pesan" role="status"></div>';
+ sec.forEach(x=>{x.removeAttribute('data-t');d.append(x)});$('app').append(d)})}
 const ik=k=>`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${IK[k]}"/></svg>`;
 const TAB={'Monitoring DHA':'Monitoring','Bagi DHA ke uker':'DHA','Persetujuan akun':'Akun','Input memo':'Kegiatan','Daftar kegiatan':'Kegiatan','Upload LDP (Word)':'Upload','Atau input manual':'Upload','Perlu verifikasi':'Verifikasi','Realisasi':'Realisasi'};
 function tabs(){
@@ -37,12 +76,17 @@ function tabs(){
  $('nav').innerHTML=list.map(t=>`<button data-go="${t}" class="${t===tab?'on':''}">${ik(t)}${t}</button>`).join('');
  all.forEach(x=>x.hidden=x.dataset.t!==tab);
  $('nav').onclick=e=>{const b=e.target.closest('[data-go]');if(b){tab=b.dataset.go;say();tabs()}};
+ judul();
 }
 function cari(el){const q=el.value.toLowerCase();el.closest('section').querySelectorAll('tr:not(:first-child),.rab').forEach(r=>r.hidden=!r.textContent.toLowerCase().includes(q))}
 const CARI='<input type="search" placeholder="Cari DHA…" aria-label="Cari" oninput="cari(this)">';
+function beranda(S){const item=x=>{const p=x.pagu?Math.round((x.real+x.kom)/x.pagu*100):0;return `<div class="rab"><div class="item"><b>${esc(x.nama)}</b><span class="tag${p>=80?' r':''}">sisa ${rp(x.sisa)} · ${p}%</span></div><div class="bar"><i style="width:${Math.min(p,100)}%${p>=80?';background:#b4232a':''}"></i></div></div>`};
+ const T=D.ldp.filter(l=>l.status!=='Disetujui');
+ return '<div class="dua">'+box('Serapan per DHA',CARI+S.map(item).join(''))+box(`Perlu diberesin (${T.length})`,T.map(l=>`<div class="item"><div><b>${esc(l.uraian)}</b><br>${rp(l.nominal)}</div><span class="tag${l.status==='Dikembalikan'?' r':''}">${l.status}</span></div>`).join('')||'Semua beres ✨')+'</div>'}
 function monitoring(){const S=summary(),j=k=>S.reduce((a,x)=>a+x[k],0),st=(l,v,c='')=>`<div class="stat ${c}">${l}<b>${rp(v)}</b></div>`;
- return `<div data-t="Monitoring"><div class="stats">${st('Pagu',j('pagu'))}${st('Realisasi',j('real'))}${st('Komitmen',j('kom'))}${st('Sisa bisa dipakai',j('sisa'),'hi')}</div>`+
- box('Monitoring DHA',CARI+table(['Uker','DHA','Pagu','Realisasi','Komitmen','Sisa','Serapan'],S.map(x=>{const p=x.pagu?Math.round((x.real+x.kom)/x.pagu*100):0;return[x.uker,x.nama,money(x.pagu),money(x.real),money(x.kom),money(x.sisa),[p,`<div class="bar"><i style="width:${Math.min(p,100)}%${p>=80?';background:#b4232a':''}"></i></div>${p}%`]]})))+'</div>'}
+ const nTunggu=D.ldp.filter(l=>l.status==='Menunggu').length;
+ return `<div data-t="${me.role==='user'?'Beranda':'Monitoring'}"><div class="stats">${st('Pagu',j('pagu'))}${st('Realisasi',j('real'))}${st('Komitmen',j('kom'))}${st('Sisa bisa dipakai',j('sisa'),'hi')}</div>`+
+ (me.role==='user'?beranda(S):box('Monitoring DHA',CARI+table(['Uker','DHA','Pagu','Realisasi','Komitmen','Sisa','Serapan'],S.map(x=>{const p=x.pagu?Math.round((x.real+x.kom)/x.pagu*100):0;return[x.uker,x.nama,money(x.pagu),money(x.real),money(x.kom),money(x.sisa),[p,`<div class="bar"><i style="width:${Math.min(p,100)}%${p>=80?';background:#b4232a':''}"></i></div>${p}%`]]}))))+(me.role==='verifikator'?`<div class="stat spanduk"><span><b>${nTunggu} LDP menunggu verifikasi</b>Belum memotong anggaran sampai disetujui</span><button id="cek">Periksa sekarang</button></div>`:'')+'</div>'}
 
 function table(head,rows){return rows.length?`<table><tr>${head.map((h,i)=>`<th><button onclick="sortBy(this,${i})">${h} ↕</button></th>`).join('')}</tr>${rows.map(r=>`<tr>${r.map(c=>Array.isArray(c)?`<td data-v="${esc(c[0])}">${c[1]}</td>`:`<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</table>`:'Belum ada data.'}
 function sortBy(b,i){const t=b.closest('table'),d=b.dataset.d=b.dataset.d==1?-1:1,v=r=>r.cells[i].dataset.v??r.cells[i].textContent;
@@ -171,7 +215,8 @@ function render(){
  if(role==='verifikator')h+=box('Input memo',`Isi dari Word <input id="mw" type="file" accept=".docx"><br><input id="mn" placeholder="No. memo"><input id="mm" placeholder="Nama kegiatan"><p>Isi RAB pada DHA yang dibebankan saja:</p>${CARI}<div style="max-height:360px;overflow:auto">${D.dha.map(d=>`<div class="rab">${esc(d.nama)} <input type="number" data-dha="${d.id}" placeholder="RAB (Rp)"></div>`).join('')}</div><button id="ms">Simpan memo</button>`);
  if(role==='user')h+=box('Upload LDP (Word)','<input id="lw" type="file" accept=".docx" aria-label="File Word LDP"><div id="prev"></div>')+box('Atau input manual',`<input id="ln" placeholder="No. LDP"><input id="lt" type="date" aria-label="Tanggal LDP"><input id="lu" placeholder="Uraian"><select id="lm"></select><select id="ld"></select><input id="lv" type="number" step="0.01" placeholder="Nominal (Rp)"><input id="lx" placeholder="Vendor"><input id="lc" placeholder="Cara bayar"><br>Scan PDF <input id="lf" type="file" accept="application/pdf"><button id="ls">Ajukan</button>`);
  h+=box('Realisasi',`<button id="ex">Export CSV</button>`+table(['No. LDP','Uraian','Nominal','No. memo','DHA','Vendor','Status','Aksi'],D.ldp.map(l=>[l.no_ldp,l.uraian,money(l.nominal),nm('memo',l.memo_id,'no'),nm('dha',l.dha_id),l.vendor,l.status,['',`<button onclick="lihat(${l.id})">Scan</button>`+(role==='verifikator'&&l.status==='Menunggu'?`<button onclick="putus(${l.id},'Disetujui')">Setujui</button><button onclick="putus(${l.id},'Dikembalikan')">Kembalikan</button>`:'')]])));
- $('app').innerHTML=h;$('ex').onclick=csv;tabs();
+ $('app').innerHTML=h;$('ex').remove();popup();tabs();
+ if($('cek'))$('cek').onclick=()=>{tab='Verifikasi';tabs()};
  if(role==='admin'){
   $('ds').onclick=async()=>{await run(sb.from('dha').upsert({nama:$('dn').value.trim(),uker_id:+$('du').value,pagu:+$('dp').value},{onConflict:'nama,uker_id,tahun'}));start()};
   $('xf').onchange=e=>e.target.files[0]&&bukaExcel(e.target.files[0]);
