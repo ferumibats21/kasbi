@@ -124,19 +124,21 @@ function bacaMemoHtml(html){
  if(!(total>0)){const m=ps.join(' ').match(/sebesar\s+Rp\.?\s*([\d.,]+)/i);if(m)total=uang(m[1])}
  return{no,kegiatan,dha,total,jumlah:adaBaris?jumlah:NaN};
 }
+const slotHtml=(n='',r='')=>`<div class="slot"><input class="md" list="mdl" placeholder="Ketik atau pilih DHA" aria-label="DHA" value="${esc(n)}" style="min-width:320px;width:55%"><input class="mr" type="number" min="0" step="0.01" placeholder="RAB (Rp)" aria-label="RAB" value="${r||''}"><button type="button" class="alt" onclick="this.closest('.slot').remove();hitungMemo()">Hapus</button></div>`;
+function isiSlot(list,min=2){const a=[...list];while(a.length<min)a.push({});$('msl').innerHTML=a.map(x=>slotHtml(x.nama,x.rab)).join('');hias();hitungMemo()}
+function hitungMemo(){const j=[...document.querySelectorAll('#msl .mr')].reduce((t,i)=>t+Math.round(i.value*100),0)/100;$('mj').textContent=j>0?'Total RAB '+rp(j):''}
 async function wordMemo(f){
  if(/\.doc$/i.test(f.name))return say('Format .doc lama tidak bisa dibaca. Di Word: File > Save As > Word Document (.docx), lalu upload lagi.');
  try{const M=bacaMemoHtml((await mammoth.convertToHtml({arrayBuffer:await f.arrayBuffer()})).value);
   $('mn').value=M.no;$('mm').value=M.kegiatan;
-  const inp=[...document.querySelectorAll('[data-dha]')];inp.forEach(i=>i.value='');
-  const cocok=M.dha.map(n=>D.dha.find(d=>norm(d.nama)===norm(n)));
+    const cocok=M.dha.map(n=>D.dha.find(d=>norm(d.nama)===norm(n)));
   const catatan=[];
   if(!M.no)catatan.push('No. memo tidak ditemukan');
   if(!M.dha.length)catatan.push('DHA tidak ditemukan, isi RAB manual');
   else if(cocok.some(x=>!x))catatan.push('DHA belum terdaftar di uker Anda, minta admin mendaftarkannya: '+M.dha.filter((n,i)=>!cocok[i]).join('; '));
-  if(M.dha.length===1&&cocok[0]&&M.total>0){const i=inp.find(x=>+x.dataset.dha===cocok[0].id);if(i)i.value=M.total}
-  else if(M.dha.length>1)catatan.push('Memo berisi beberapa DHA, isi RAB tiap DHA manual (total dokumen '+rp(M.total||0)+')');
-  else if(!(M.total>0))catatan.push('Total RAB tidak ditemukan');
+  if(M.dha.length===1&&M.total>0)isiSlot([{nama:M.dha[0],rab:M.total}]);
+  else if(M.dha.length>1){isiSlot(M.dha.map(n=>({nama:n})),M.dha.length);catatan.push('Memo berisi beberapa DHA, isi RAB tiap DHA (total dokumen '+rp(M.total||0)+')')}
+  else{isiSlot([]);if(!(M.total>0))catatan.push('Total RAB tidak ditemukan')}
   if(M.total>0&&M.jumlah>=0&&Math.abs(M.total-M.jumlah)>0.001)catatan.push('jumlah rincian '+rp(M.jumlah)+' beda dengan total dokumen '+rp(M.total));
   say(catatan.length?'Perlu dicek: '+catatan.join('. ')+'.':'Terbaca ✓ Total '+rp(M.total)+'. Periksa lalu klik Simpan memo.');
  }catch(e){say('Isi file tidak terbaca. Isi manual.')}
@@ -226,7 +228,7 @@ function render(){
   h+=box('Bagi DHA ke uker',`<input id="dn" placeholder="Nama DHA"><select id="du">${opts(D.uker.map(u=>[u.id,u.nama]))}</select><input id="dp" type="number" placeholder="Pagu (Rp)"><button id="ds">Simpan</button><br><input id="un" placeholder="Uker baru"><button id="us">Tambah uker</button><p><b>Atau upload Excel daftar DHA</b> <input id="xf" type="file" accept=".xlsx,.xls,.csv"></p><div id="ximp"></div>`);
   h+=box('Persetujuan akun',table(['Nama','Uker','Role','Aksi'],D.profil.filter(p=>p.status==='menunggu').map(p=>[p.nama,nm('uker',p.uker_id),p.role,['',`<button onclick="akun('${p.id}','aktif')">Setujui</button><button onclick="akun('${p.id}','ditolak')">Tolak</button>`]])));
  }
- if(role==='verifikator')h+=box('Input memo',`Isi dari Word <input id="mw" type="file" accept=".docx"><br><input id="mn" placeholder="No. memo"><input id="mm" placeholder="Nama kegiatan"><p>Isi RAB pada DHA yang dibebankan saja:</p>${CARI}<div style="max-height:360px;overflow:auto">${D.dha.map(d=>`<div class="rab">${esc(d.nama)} <input type="number" data-dha="${d.id}" placeholder="RAB (Rp)"></div>`).join('')}</div><button id="ms">Simpan memo</button>`);
+ if(role==='verifikator')h+=box('Input memo',`Isi dari Word <input id="mw" type="file" accept=".docx,.doc" aria-label="File Word memo"><br><input id="mn" placeholder="No. memo"><input id="mm" placeholder="Nama kegiatan" style="min-width:320px"><p><b>DHA yang dibebankan</b></p><datalist id="mdl">${D.dha.map(d=>`<option value="${esc(d.nama)}">`).join('')}</datalist><div id="msl"></div><button type="button" class="alt" id="mt">Tambah DHA</button><p id="mj"></p><button id="ms">Simpan memo</button>`);
  if(role==='user')h+=box('Upload LDP (Word)','<input id="lw" type="file" accept=".docx,.doc" aria-label="File Word LDP"><div id="prev"></div>')+box('Atau input manual',`<input id="ln" placeholder="No. LDP"><input id="lt" type="date" aria-label="Tanggal LDP"><input id="lu" placeholder="Uraian"><select id="lm"></select><select id="ld"></select><input id="lv" type="number" step="0.01" placeholder="Nominal (Rp)"><input id="lc" placeholder="Cara bayar"><button id="ls">Ajukan</button>`);
  h+=box('Realisasi',`<button id="ex">Export CSV</button>`+table(['No. LDP','Uraian','Nominal','No. memo','DHA','Status','Aksi'],D.ldp.map(l=>[l.no_ldp,l.uraian,money(l.nominal),nm('memo',l.memo_id,'no'),nm('dha',l.dha_id),l.status,['',(role==='verifikator'&&l.status==='Menunggu'?`<button onclick="putus(${l.id},'Disetujui')">Setujui</button><button onclick="putus(${l.id},'Dikembalikan')">Kembalikan</button>`:'')]])));
  $('app').innerHTML=h;$('ex').remove();popup();tabs();
@@ -238,12 +240,17 @@ function render(){
  }
  if(role==='verifikator')$('mw').onchange=e=>e.target.files[0]&&wordMemo(e.target.files[0]);
  if(role==='user')$('lw').onchange=e=>e.target.files[0]&&wordLdp(e.target.files[0]);
- if(role==='verifikator')$('ms').onclick=async()=>{
-  const rows=[...document.querySelectorAll('[data-dha]')].filter(i=>+i.value>0);
-  if(!$('mn').value.trim()||!rows.length)return say('Isi No. memo dan minimal satu RAB.');
-  const m=await run(sb.from('memo').insert({no:$('mn').value.trim(),nama:$('mm').value,uker_id:me.uker_id}).select().single());
-  try{await run(sb.from('memo_dha').insert(rows.map(i=>({memo_id:m.id,dha_id:+i.dataset.dha,rab:+i.value}))))}catch(e){await sb.from('memo').delete().eq('id',m.id);return}
-  start()};
+ if(role==='verifikator'){isiSlot([]);$('mt').onclick=()=>{$('msl').insertAdjacentHTML('beforeend',slotHtml());hias()};$('msl').oninput=hitungMemo;$('ms').onclick=async()=>{
+  const no=$('mn').value.trim(),bar=[...document.querySelectorAll('#msl .slot')].map(x=>({n:x.querySelector('.md').value.trim(),r:+x.querySelector('.mr').value})).filter(x=>x.n||x.r),ids=new Set(),isi=[];
+  if(!no||!bar.length)return say('Isi No. memo dan minimal satu DHA beserta RAB.');
+  for(const x of bar){const d=D.dha.find(y=>norm(y.nama)===norm(x.n));
+   if(!d)return say(`DHA "${x.n||'(kosong)'}" belum terdaftar di uker Anda. Pilih dari daftar, atau minta admin mendaftarkannya.`);
+   if(!(x.r>0))return say(`Isi RAB untuk DHA "${x.n}".`);
+   if(ids.has(d.id))return say(`DHA "${x.n}" terisi dua kali. Gabungkan jadi satu baris.`);
+   ids.add(d.id);isi.push({dha_id:d.id,rab:x.r})}
+  const m=await run(sb.from('memo').insert({no,nama:$('mm').value,uker_id:me.uker_id}).select().single());
+  try{await run(sb.from('memo_dha').insert(isi.map(x=>({...x,memo_id:m.id}))))}catch(e){await sb.from('memo').delete().eq('id',m.id);return}
+  start()}}
  if(role==='user'){
   $('lm').innerHTML=opts(D.memo.map(m=>[m.id,m.no+' · '+m.nama]));
   const isi=()=>$('ld').innerHTML=opts(D.memo_dha.filter(x=>x.memo_id==$('lm').value).map(x=>[x.dha_id,nm('dha',x.dha_id)]));$('lm').onchange=isi;isi();
