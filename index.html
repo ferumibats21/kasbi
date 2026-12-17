@@ -107,13 +107,39 @@ async function bacaWord(file,wajib){
   if(i.every(x=>x>=0))return{info,rows:r.filter(x=>x.some(Boolean)).map(x=>Object.fromEntries(wajib.map((w,n)=>[w,x[i[n]]??''])))}}
  throw new Error('Tabel dengan kolom '+wajib.join(', ')+' tidak ditemukan.');
 }
+function bacaMemoHtml(html){
+ const doc=new DOMParser().parseFromString(html,'text/html'),rapi=t=>t.replace(/\s+/g,' ').trim();
+ const ps=[...doc.querySelectorAll('p,h1,h2,h3,li')].filter(x=>!x.closest('table')).map(x=>rapi(x.textContent)).filter(Boolean);
+ const no=((ps.find(p=>/^No\.?\s*\d[\d\s]*\//i.test(p))||'').replace(/^No\.?\s*/i,'')).replace(/\s+/g,'');
+ const k=ps.findIndex(p=>/^Rencana Anggaran dan Biaya\s*\(RAB\)$/i.test(p));
+ let kegiatan=k>=0?(ps[k+1]||''):'';
+ if(!/^Kegiatan/i.test(kegiatan)){const h=(ps.find(p=>/^PERIHAL\s*:/i.test(p))||'').replace(/^PERIHAL\s*:\s*/i,'');kegiatan=h.replace(/^PERSETUJUAN\s+(PELAKSANAAN\s+)?/i,'')}
+ const dha=[...new Set(ps.map(p=>(p.match(/^(?:DHA Deskripsi|HA Deskripsi|Deskripsi DHA)\s*:\s*(.+)$/i)||[])[1]).filter(Boolean))];
+ const uang=t=>angka(String(t).replace(/rp\.?/i,''));
+ let total=NaN,jumlah=0,adaBaris=false;
+ for(const t of doc.querySelectorAll('table')){
+  for(const r of t.rows){const c=[...r.cells].map(x=>rapi(x.textContent));if(c.length<2)continue;const n=uang(c[c.length-1]);
+   if(/^total keseluruhan/i.test(c[0])||(c.length>=2&&/^total keseluruhan/i.test(c[1]||''))){if(n>0)total=n}
+   else if(/^\d+$/.test(c[0])&&c.length>=5&&n>0){jumlah+=n;adaBaris=true}}}
+ if(!(total>0)){const m=ps.join(' ').match(/sebesar\s+Rp\.?\s*([\d.,]+)/i);if(m)total=uang(m[1])}
+ return{no,kegiatan,dha,total,jumlah:adaBaris?jumlah:NaN};
+}
 async function wordMemo(f){
- try{const{info,rows}=await bacaWord(f,['DHA','RAB']),total={};
-  for(const r of rows){const d=D.dha.find(x=>norm(x.nama)===norm(r.DHA)),n=angka(r.RAB);
-   if(!d)throw new Error(`DHA "${r.DHA}" tidak ada di uker Anda.`);if(!(n>0))throw new Error(`RAB "${r.RAB}" tidak terbaca.`);total[d.id]=(total[d.id]||0)+n}
-  $('mn').value=info('No\\.? Memo');$('mm').value=info('Nama Kegiatan');
-  document.querySelectorAll('[data-dha]').forEach(i=>i.value=total[i.dataset.dha]||'');say('Terbaca. Periksa lalu klik Simpan memo.');
- }catch(e){say(e.message)}
+ if(/\.doc$/i.test(f.name))return say('Format .doc lama tidak bisa dibaca. Di Word: File > Save As > Word Document (.docx), lalu upload lagi.');
+ try{const M=bacaMemoHtml((await mammoth.convertToHtml({arrayBuffer:await f.arrayBuffer()})).value);
+  $('mn').value=M.no;$('mm').value=M.kegiatan;
+  const inp=[...document.querySelectorAll('[data-dha]')];inp.forEach(i=>i.value='');
+  const cocok=M.dha.map(n=>D.dha.find(d=>norm(d.nama)===norm(n)));
+  const catatan=[];
+  if(!M.no)catatan.push('No. memo tidak ditemukan');
+  if(!M.dha.length)catatan.push('DHA tidak ditemukan, isi RAB manual');
+  else if(cocok.some(x=>!x))catatan.push('DHA belum terdaftar di uker Anda, minta admin mendaftarkannya: '+M.dha.filter((n,i)=>!cocok[i]).join('; '));
+  if(M.dha.length===1&&cocok[0]&&M.total>0){const i=inp.find(x=>+x.dataset.dha===cocok[0].id);if(i)i.value=M.total}
+  else if(M.dha.length>1)catatan.push('Memo berisi beberapa DHA, isi RAB tiap DHA manual (total dokumen '+rp(M.total||0)+')');
+  else if(!(M.total>0))catatan.push('Total RAB tidak ditemukan');
+  if(M.total>0&&M.jumlah>=0&&Math.abs(M.total-M.jumlah)>0.001)catatan.push('jumlah rincian '+rp(M.jumlah)+' beda dengan total dokumen '+rp(M.total));
+  say(catatan.length?'Perlu dicek: '+catatan.join('. ')+'.':'Terbaca ✓ Total '+rp(M.total)+'. Periksa lalu klik Simpan memo.');
+ }catch(e){say('Isi file tidak terbaca. Isi manual.')}
 }
 function bacaLdpHtml(html){
  const doc=new DOMParser().parseFromString(html,'text/html'),rapi=s=>s.replace(/\s+/g,' ').trim();
@@ -148,20 +174,19 @@ async function wordLdp(f){
  P.innerHTML=(kurang.length?`<p class="pesan">Perlu dilengkapi: ${kurang.join(', ')}.</p>`:'<p>Semua terbaca ✓ Periksa sebelum diajukan.</p>')+
  `<p>DHA di dokumen: ${esc(L.dha||'-')}</p>No. LDP <input id="on" value="${esc(L.no)}"> Tanggal <input id="ot" type="date" value="${L.tanggal}"><br>DHA <select id="od" style="width:100%">${opts([['','Pilih DHA'],...D.dha.map(d=>[d.id,d.nama])])}</select><br>No. memo <select id="om"></select>
  <table id="ob"><tr><th>Uraian</th><th>Nominal</th><th>Cara bayar</th><th></th></tr>${(L.baris.length?L.baris.map(x=>({u:x.jenis+(L.kegiatan?' - '+L.kegiatan:''),n:x.n,cara:x.cara})):[kosong]).map(baris).join('')}</table>
- <button type="button" class="alt" id="ot2">Tambah baris</button><p id="jml"></p>Scan PDF bukti <input id="wf" type="file" accept="application/pdf"><button id="ws">Ajukan semua</button>`;
+ <button type="button" class="alt" id="ot2">Tambah baris</button><p id="jml"></p><button id="ws">Ajukan semua</button>`;
  window.hitung=()=>{const j=[...P.querySelectorAll('#ob .on')].reduce((t,i)=>t+Math.round(i.value*100),0)/100,beda=L.total>0&&Math.abs(L.total-j)>0.001;$('jml').textContent='Total '+rp(j)+(beda?' ⚠ beda dengan total dokumen '+rp(L.total):' ✓');return beda};
  const memo=()=>{const d=+$('od').value;$('om').innerHTML=opts(D.memo.filter(m=>D.memo_dha.some(x=>x.memo_id===m.id&&x.dha_id===d)).map(m=>[m.id,m.no+' · '+m.nama]))||'<option value="">Belum ada memo untuk DHA ini</option>'};
  if(cocok)$('od').value=cocok.id;memo();hitung();hias();$('od').onchange=memo;$('ob').oninput=hitung;
  $('ot2').onclick=()=>{$('ob').tBodies[0].insertAdjacentHTML('beforeend',baris(kosong));hias()};
  $('ws').onclick=async()=>{
-  const pdf=$('wf').files[0],no=$('on').value.trim(),tanggal=$('ot').value,d=+$('od').value,m=+$('om').value;
+  const no=$('on').value.trim(),tanggal=$('ot').value,d=+$('od').value,m=+$('om').value;
   const data=[...$('ob').rows].slice(1).map(r=>({uraian:r.querySelector('.ou').value.trim(),nominal:+r.querySelector('.on').value,cara:r.querySelector('.oc').value}));
-  if(!no||!tanggal||!d||!m||!pdf||!data.length||data.some(x=>!x.uraian||!(x.nominal>0)))return say('Lengkapi No. LDP, tanggal, DHA, memo, uraian, nominal, dan scan PDF.');
+  if(!no||!tanggal||!d||!m||!data.length||data.some(x=>!x.uraian||!(x.nominal>0)))return say('Lengkapi No. LDP, tanggal, DHA, memo, uraian, dan nominal.');
   if(hitung()&&!confirm('Total berbeda dengan dokumen. Tetap ajukan?'))return;
   if(D.ldp.some(l=>l.no_ldp===no)&&!confirm('No. LDP ini sudah pernah dicatat. Tetap ajukan?'))return;
   $('ws').disabled=true;
-  try{const path=`${me.uker_id}/${crypto.randomUUID()}.pdf`;await run(sb.storage.from('bukti').upload(path,pdf));
-   await run(sb.from('ldp').insert(data.map(x=>({...x,uker_id:me.uker_id,no_ldp:no,tanggal,memo_id:m,dha_id:d,file_path:path}))));start()}catch(e){$('ws').disabled=false}};
+  try{await run(sb.from('ldp').insert(data.map(x=>({...x,uker_id:me.uker_id,no_ldp:no,tanggal,memo_id:m,dha_id:d,file_path:''}))));start()}catch(e){$('ws').disabled=false}};
 }
 
 async function auth(){
@@ -196,14 +221,14 @@ function render(){
  const role=me.role;
  let h=monitoring();
  if(role!=='admin')h+=box('Daftar kegiatan',table(['No. memo','Nama kegiatan','DHA','RAB'],D.memo_dha.map(x=>{const m=D.memo.find(y=>y.id===x.memo_id)||{};return[m.no,m.nama,nm('dha',x.dha_id),money(+x.rab)]})));
- if(role==='verifikator')h+=box('Perlu verifikasi',table(['No. LDP','Uraian','DHA','Nominal','Aksi'],D.ldp.filter(l=>l.status==='Menunggu').map(l=>[l.no_ldp,l.uraian,nm('dha',l.dha_id),money(+l.nominal),['',`<button class="alt" onclick="lihat(${l.id})">Lihat scan</button><button class="alt" onclick="putus(${l.id},'Dikembalikan')">Kembalikan</button><button onclick="putus(${l.id},'Disetujui')">Setujui</button>`]])));
+ if(role==='verifikator')h+=box('Perlu verifikasi',table(['No. LDP','Uraian','DHA','Nominal','Aksi'],D.ldp.filter(l=>l.status==='Menunggu').map(l=>[l.no_ldp,l.uraian,nm('dha',l.dha_id),money(+l.nominal),['',`<button class="alt" onclick="putus(${l.id},'Dikembalikan')">Kembalikan</button><button onclick="putus(${l.id},'Disetujui')">Setujui</button>`]])));
  if(role==='admin'){
   h+=box('Bagi DHA ke uker',`<input id="dn" placeholder="Nama DHA"><select id="du">${opts(D.uker.map(u=>[u.id,u.nama]))}</select><input id="dp" type="number" placeholder="Pagu (Rp)"><button id="ds">Simpan</button><br><input id="un" placeholder="Uker baru"><button id="us">Tambah uker</button><p><b>Atau upload Excel daftar DHA</b> <input id="xf" type="file" accept=".xlsx,.xls,.csv"></p><div id="ximp"></div>`);
   h+=box('Persetujuan akun',table(['Nama','Uker','Role','Aksi'],D.profil.filter(p=>p.status==='menunggu').map(p=>[p.nama,nm('uker',p.uker_id),p.role,['',`<button onclick="akun('${p.id}','aktif')">Setujui</button><button onclick="akun('${p.id}','ditolak')">Tolak</button>`]])));
  }
  if(role==='verifikator')h+=box('Input memo',`Isi dari Word <input id="mw" type="file" accept=".docx"><br><input id="mn" placeholder="No. memo"><input id="mm" placeholder="Nama kegiatan"><p>Isi RAB pada DHA yang dibebankan saja:</p>${CARI}<div style="max-height:360px;overflow:auto">${D.dha.map(d=>`<div class="rab">${esc(d.nama)} <input type="number" data-dha="${d.id}" placeholder="RAB (Rp)"></div>`).join('')}</div><button id="ms">Simpan memo</button>`);
- if(role==='user')h+=box('Upload LDP (Word)','<input id="lw" type="file" accept=".docx,.doc" aria-label="File Word LDP"><div id="prev"></div>')+box('Atau input manual',`<input id="ln" placeholder="No. LDP"><input id="lt" type="date" aria-label="Tanggal LDP"><input id="lu" placeholder="Uraian"><select id="lm"></select><select id="ld"></select><input id="lv" type="number" step="0.01" placeholder="Nominal (Rp)"><input id="lc" placeholder="Cara bayar"><br>Scan PDF <input id="lf" type="file" accept="application/pdf"><button id="ls">Ajukan</button>`);
- h+=box('Realisasi',`<button id="ex">Export CSV</button>`+table(['No. LDP','Uraian','Nominal','No. memo','DHA','Status','Aksi'],D.ldp.map(l=>[l.no_ldp,l.uraian,money(l.nominal),nm('memo',l.memo_id,'no'),nm('dha',l.dha_id),l.status,['',`<button onclick="lihat(${l.id})">Scan</button>`+(role==='verifikator'&&l.status==='Menunggu'?`<button onclick="putus(${l.id},'Disetujui')">Setujui</button><button onclick="putus(${l.id},'Dikembalikan')">Kembalikan</button>`:'')]])));
+ if(role==='user')h+=box('Upload LDP (Word)','<input id="lw" type="file" accept=".docx,.doc" aria-label="File Word LDP"><div id="prev"></div>')+box('Atau input manual',`<input id="ln" placeholder="No. LDP"><input id="lt" type="date" aria-label="Tanggal LDP"><input id="lu" placeholder="Uraian"><select id="lm"></select><select id="ld"></select><input id="lv" type="number" step="0.01" placeholder="Nominal (Rp)"><input id="lc" placeholder="Cara bayar"><button id="ls">Ajukan</button>`);
+ h+=box('Realisasi',`<button id="ex">Export CSV</button>`+table(['No. LDP','Uraian','Nominal','No. memo','DHA','Status','Aksi'],D.ldp.map(l=>[l.no_ldp,l.uraian,money(l.nominal),nm('memo',l.memo_id,'no'),nm('dha',l.dha_id),l.status,['',(role==='verifikator'&&l.status==='Menunggu'?`<button onclick="putus(${l.id},'Disetujui')">Setujui</button><button onclick="putus(${l.id},'Dikembalikan')">Kembalikan</button>`:'')]])));
  $('app').innerHTML=h;$('ex').remove();popup();tabs();
  if($('cek'))$('cek').onclick=()=>{tab='Verifikasi';tabs()};
  if(role==='admin'){
@@ -223,17 +248,15 @@ function render(){
   $('lm').innerHTML=opts(D.memo.map(m=>[m.id,m.no+' · '+m.nama]));
   const isi=()=>$('ld').innerHTML=opts(D.memo_dha.filter(x=>x.memo_id==$('lm').value).map(x=>[x.dha_id,nm('dha',x.dha_id)]));$('lm').onchange=isi;isi();
   $('ls').onclick=async()=>{
-   const f=$('lf').files[0];
-   if(!f||!$('ln').value||!$('lt').value||!$('lu').value||!$('ld').value||!(+$('lv').value>0))return say('Lengkapi No. LDP, tanggal, uraian, memo, DHA, nominal, dan scan PDF.');
+   
+   if(!$('ln').value||!$('lt').value||!$('lu').value||!$('ld').value||!(+$('lv').value>0))return say('Lengkapi No. LDP, tanggal, uraian, memo, DHA, dan nominal.');
    if(D.ldp.some(l=>l.no_ldp===$('ln').value)&&!confirm('No. LDP ini sudah pernah dicatat. Tetap ajukan?'))return;
    $('ls').disabled=true;
-   try{const path=`${me.uker_id}/${crypto.randomUUID()}.pdf`;await run(sb.storage.from('bukti').upload(path,f));
-   await run(sb.from('ldp').insert({uker_id:me.uker_id,no_ldp:$('ln').value,tanggal:$('lt').value,uraian:$('lu').value,memo_id:+$('lm').value,dha_id:+$('ld').value,nominal:+$('lv').value,cara:$('lc').value,file_path:path}));start()}
+   try{await run(sb.from('ldp').insert({uker_id:me.uker_id,no_ldp:$('ln').value,tanggal:$('lt').value,uraian:$('lu').value,memo_id:+$('lm').value,dha_id:+$('ld').value,nominal:+$('lv').value,cara:$('lc').value,file_path:''}));start()}
    catch(e){$('ls').disabled=false}};
  }
 }
 async function akun(id,status){await run(sb.from('profil').update({status}).eq('id',id));start()}
 async function putus(id,status){await run(sb.from('ldp').update({status}).eq('id',id));start()}
-async function lihat(id){const d=await run(sb.storage.from('bukti').createSignedUrl(D.ldp.find(l=>l.id===id).file_path,60));location.href=d.signedUrl}
 start();
 </script></body></html>
